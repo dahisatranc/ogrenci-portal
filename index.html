@@ -755,6 +755,7 @@
     document.getElementById("logoutBtn").addEventListener("click", () => {
       stopPresence();
       stopClock();
+      if (idleTimer) clearTimeout(idleTimer);
       currentUser = null;
       localStorage.removeItem(SESSION_KEY);
       activeOnlineRoomId = null;
@@ -791,6 +792,7 @@
         mountChessModule("stuSectionChess");
       }
       startPresence();
+      resetIdleTimer();
     }
 
     window.switchAdminTab = function(tabName) {
@@ -1100,7 +1102,7 @@
     }
 
     // =========================================================
-    // SATRANÇ MODÜLÜ (KLASİK AHŞAP TAHTA + CİBURNİ SVG TAŞLAR)
+    // SATRANÇ MODÜLÜ (KLASİK AHŞAP TAHTA + CBURNETT SVG TAŞLAR)
     // =========================================================
     const PIECE_IMG_BASE = "https://lichess1.org/assets/piece/cburnett/";
     const PIECE_MAP = {
@@ -1249,14 +1251,12 @@
           if (lastMv && (lastMv.from === sqName || lastMv.to === sqName)) div.classList.add("sq-last");
           if (hints && hints.includes(sqName)) div.classList.add("sq-hint");
 
-          // Sol kenar rakamlar (1-8)
           if (ci === 0) {
             const rankEl = document.createElement("span");
             rankEl.className = "coord-rank";
             rankEl.textContent = (r + 1);
             div.appendChild(rankEl);
           }
-          // Alt kenar harfler (a-h)
           if (ri === 7) {
             const fileEl = document.createElement("span");
             fileEl.className = "coord-file";
@@ -1604,6 +1604,37 @@
     document.getElementById("replayPrev").onclick = () => jumpReplay(replayIndex - 1);
     document.getElementById("replayNext").onclick = () => jumpReplay(replayIndex + 1);
     document.getElementById("replayLast").onclick = () => jumpReplay(replayMoves.length);
+
+    // =========================================================
+    // 10 DAKİKA HAREKETSİZLİKTE OTOMATİK ÇIKIŞ
+    // =========================================================
+    const IDLE_LIMIT_MS = 10 * 60 * 1000;
+    let idleTimer = null;
+
+    function forceAutoLogout() {
+      if (!currentUser) return;
+      stopPresence();
+      stopClock();
+      if (idleTimer) clearTimeout(idleTimer);
+      currentUser = null;
+      localStorage.removeItem(SESSION_KEY);
+      activeOnlineRoomId = null;
+      document.getElementById("appScreen").classList.add("hidden");
+      document.getElementById("loginScreen").classList.remove("hidden");
+      document.getElementById("loginForm").reset();
+      alert("10 dakika boyunca işlem yapılmadığı için oturumunuz otomatik olarak kapatıldı.");
+    }
+
+    function resetIdleTimer() {
+      if (idleTimer) clearTimeout(idleTimer);
+      if (currentUser) {
+        idleTimer = setTimeout(forceAutoLogout, IDLE_LIMIT_MS);
+      }
+    }
+
+    ["click", "touchstart", "mousemove", "keydown", "scroll"].forEach(evt => {
+      window.addEventListener(evt, resetIdleTimer, { passive: true });
+    });
 
     initCloud();
     renderBoard(playBoardEl, game, false, null, [], null, onSquareClick);
