@@ -1,0 +1,1627 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Öğrenci Takip ve Ders Portalı</title>
+  <meta name="theme-color" content="#0f2342" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="./icon-192.png" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Satranç Kuralları (chess.js) -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
+  <style>
+    .chess-board {
+      display: grid;
+      grid-template-columns: repeat(8, minmax(0, 1fr));
+      grid-template-rows: repeat(8, minmax(0, 1fr));
+      width: 100%;
+      max-width: 440px;
+      aspect-ratio: 1 / 1;
+      border: 4px solid #0f2342;
+      border-radius: 0.35rem;
+      overflow: hidden;
+      user-select: none;
+      touch-action: manipulation;
+      box-sizing: border-box;
+      box-shadow: 0 10px 24px rgba(15, 23, 42, 0.18);
+    }
+    .chess-sq {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+      height: 100%;
+      min-width: 0;
+      min-height: 0;
+      overflow: hidden;
+      cursor: pointer;
+      position: relative;
+      transition: background-color 0.08s ease;
+    }
+    /* Klasik Turnuva / Ahşap Görünüm (Lichess stili) */
+    .sq-light { background-color: #f0d9b5; }
+    .sq-dark  { background-color: #b58863; }
+    .sq-selected.sq-light { background-color: #cdd26a !important; }
+    .sq-selected.sq-dark  { background-color: #aaa23b !important; }
+    .sq-last.sq-light { background-color: #cdd26a !important; }
+    .sq-last.sq-dark  { background-color: #aaa23b !important; }
+    .sq-hint::after {
+      content: "";
+      width: 28%;
+      height: 28%;
+      border-radius: 9999px;
+      background-color: rgba(20, 85, 30, 0.45);
+      position: absolute;
+      z-index: 2;
+    }
+    .piece-img {
+      width: 88%;
+      height: 88%;
+      object-fit: contain;
+      pointer-events: none;
+      user-select: none;
+      z-index: 1;
+    }
+    .coord-rank {
+      position: absolute;
+      top: 2px;
+      left: 3px;
+      font-size: clamp(0.5rem, 1.3vw, 0.65rem);
+      font-weight: 700;
+      line-height: 1;
+      pointer-events: none;
+      z-index: 0;
+    }
+    .coord-file {
+      position: absolute;
+      bottom: 2px;
+      right: 3px;
+      font-size: clamp(0.5rem, 1.3vw, 0.65rem);
+      font-weight: 700;
+      line-height: 1;
+      pointer-events: none;
+      z-index: 0;
+    }
+    .sq-light .coord-rank, .sq-light .coord-file { color: #b58863; }
+    .sq-dark .coord-rank, .sq-dark .coord-file { color: #f0d9b5; }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-800 min-h-screen font-sans">
+
+  <!-- Onay Modalı -->
+  <div id="confirmModal" class="hidden fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-xl max-w-sm w-full p-6">
+      <h3 class="text-lg font-bold text-slate-900 mb-2">Onay</h3>
+      <p id="confirmMessage" class="text-slate-600 text-sm mb-6">Bu işlemi yapmak istediğinize emin misiniz?</p>
+      <div class="flex justify-end gap-2">
+        <button id="confirmCancel" class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-medium">Vazgeç</button>
+        <button id="confirmOk" class="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-sm font-medium">Evet, Onayla</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Online Davet Bildirim Modalı -->
+  <div id="inviteModal" class="hidden fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-xl max-w-sm w-full p-6 space-y-4">
+      <h3 class="text-lg font-bold text-slate-900">Satranç Maç Daveti!</h3>
+      <p id="inviteText" class="text-sm text-slate-600"></p>
+      <div class="flex justify-end gap-2">
+        <button id="inviteDecline" class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-medium">Reddet</button>
+        <button id="inviteAccept" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium">Kabul Et</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Giriş Ekranı -->
+  <div id="loginScreen" class="min-h-screen flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl shadow-lg border border-slate-100 max-w-md w-full p-8">
+      <div class="flex flex-col items-center mb-6 text-center">
+        <img src="./icon-192.png" onerror="this.style.display='none'" alt="Logo" class="w-16 h-16 rounded-2xl mb-3 object-cover shadow-sm" />
+        <h1 class="text-2xl font-bold text-slate-900">Öğrenci Takip ve Ders Portalı</h1>
+        <p class="text-sm text-slate-500 mt-1">Aidat, Yoklama, Ders İçeriği, Başarı ve Satranç</p>
+      </div>
+
+      <form id="loginForm" class="space-y-4">
+        <div>
+          <label class="block text-sm font-medium text-slate-700 mb-1">Kullanıcı Adı</label>
+          <input id="loginUsername" type="text" required placeholder="Kullanıcı adınız"
+            class="w-full px-4 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-slate-700 mb-1">Şifre</label>
+          <input id="loginPassword" type="password" required placeholder="Şifreniz"
+            class="w-full px-4 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+        </div>
+        <p id="loginError" class="hidden text-sm text-red-600 bg-red-50 border border-red-100 rounded-xl px-3 py-2">
+          Hatalı kullanıcı adı veya şifre.
+        </p>
+        <button type="submit"
+          class="w-full py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-semibold transition">
+          Giriş Yap
+        </button>
+      </form>
+      <p class="text-xs text-center text-slate-400 mt-6">Giriş bilgilerinizi eğitmeninizden alabilirsiniz.</p>
+    </div>
+  </div>
+
+  <!-- Ana Uygulama -->
+  <div id="appScreen" class="hidden min-h-screen flex flex-col">
+    <!-- Üst Çubuk -->
+    <header class="bg-white border-b border-slate-200 sticky top-0 z-30">
+      <div class="max-w-6xl mx-auto px-4 py-3 flex items-center justify-between gap-3">
+        <div class="flex items-center gap-3">
+          <img src="./icon-192.png" onerror="this.style.display='none'" alt="Logo" class="w-10 h-10 rounded-xl object-cover" />
+          <div>
+            <h1 class="font-bold text-slate-900 leading-tight">Öğrenci Takip ve Ders Portalı</h1>
+            <p id="roleSubtitle" class="text-xs text-slate-500">Eğitmen Paneli</p>
+          </div>
+        </div>
+        <div class="flex items-center gap-2">
+          <span id="cloudBadge" class="text-xs font-medium px-2.5 py-1 rounded-full bg-amber-100 text-amber-800">Yerel Mod</span>
+          <button id="logoutBtn" class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-medium">
+            Çıkış
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Admin Paneli -->
+    <main id="adminPanel" class="hidden max-w-6xl w-full mx-auto px-4 py-6 flex-1">
+      <nav class="flex flex-wrap gap-2 mb-6">
+        <button data-tab="summary" class="admin-tab px-4 py-2 rounded-xl text-sm font-medium bg-indigo-600 text-white">Özet</button>
+        <button data-tab="students" class="admin-tab px-4 py-2 rounded-xl text-sm font-medium bg-white border border-slate-200 text-slate-700">Öğrenciler</button>
+        <button data-tab="fees" class="admin-tab px-4 py-2 rounded-xl text-sm font-medium bg-white border border-slate-200 text-slate-700">Aidat</button>
+        <button data-tab="lessons" class="admin-tab px-4 py-2 rounded-xl text-sm font-medium bg-white border border-slate-200 text-slate-700">Yoklama & Dersler</button>
+        <button data-tab="achievements" class="admin-tab px-4 py-2 rounded-xl text-sm font-medium bg-white border border-slate-200 text-slate-700">Başarılar</button>
+        <button data-tab="chess" class="admin-tab px-4 py-2 rounded-xl text-sm font-medium bg-white border border-slate-200 text-slate-700">♟ Satranç</button>
+        <button data-tab="settings" class="admin-tab px-4 py-2 rounded-xl text-sm font-medium bg-white border border-slate-200 text-slate-700">Ayarlar</button>
+      </nav>
+
+      <!-- Özet Sekmesi -->
+      <section id="tab-summary" class="admin-section space-y-6">
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <button onclick="switchAdminTab('students')" class="text-left bg-white p-5 rounded-2xl border border-slate-200 hover:border-indigo-400 hover:shadow-sm transition">
+            <p class="text-sm text-slate-500">Toplam Öğrenci</p>
+            <div class="flex items-end justify-between mt-2">
+              <span id="statStudents" class="text-3xl font-bold text-slate-900">0</span>
+              <span class="text-xs text-indigo-600 font-medium">Aç →</span>
+            </div>
+          </button>
+          <div class="bg-white p-5 rounded-2xl border border-slate-200">
+            <p class="text-sm text-slate-500">Ödenen Aidat</p>
+            <span id="statPaidFees" class="block text-3xl font-bold text-emerald-600 mt-2">0</span>
+          </div>
+          <div class="bg-white p-5 rounded-2xl border border-slate-200">
+            <p class="text-sm text-slate-500">Bekleyen Aidat</p>
+            <span id="statPendingFees" class="block text-3xl font-bold text-amber-600 mt-2">0</span>
+          </div>
+          <button onclick="switchAdminTab('achievements')" class="text-left bg-white p-5 rounded-2xl border border-slate-200 hover:border-indigo-400 hover:shadow-sm transition">
+            <p class="text-sm text-slate-500">Başarı / Derece</p>
+            <div class="flex items-end justify-between mt-2">
+              <span id="statAchievements" class="text-3xl font-bold text-indigo-600">0</span>
+              <span class="text-xs text-indigo-600 font-medium">Aç →</span>
+            </div>
+          </button>
+        </div>
+      </section>
+
+      <!-- Öğrenciler Sekmesi -->
+      <section id="tab-students" class="admin-section hidden space-y-6">
+        <div class="bg-white p-6 rounded-2xl border border-slate-200">
+          <h2 class="text-lg font-bold mb-4">Yeni Öğrenci Ekle</h2>
+          <form id="addStudentForm" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 items-end">
+            <div>
+              <label class="block text-xs font-medium text-slate-600 mb-1">Ad Soyad</label>
+              <input id="stuName" type="text" required class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm" />
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-slate-600 mb-1">Kullanıcı Adı</label>
+              <input id="stuUsername" type="text" required class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm" />
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-slate-600 mb-1">Şifre</label>
+              <input id="stuPassword" type="text" required class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm" />
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-slate-600 mb-1">Fotoğraf (İsteğe Bağlı)</label>
+              <input id="stuPhoto" type="file" accept="image/*" class="w-full text-xs text-slate-500" />
+            </div>
+            <div class="md:col-span-2 lg:col-span-4 flex items-center gap-4">
+              <img id="stuPhotoPreview" class="hidden w-12 h-12 rounded-full object-cover border border-slate-200" alt="Önizleme" />
+              <button type="submit" class="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium">Öğrenci Ekle</button>
+            </div>
+          </form>
+        </div>
+        <div class="bg-white rounded-2xl border border-slate-200 overflow-x-auto">
+          <table class="w-full text-sm text-left">
+            <thead class="bg-slate-50 text-slate-500 border-b border-slate-200">
+              <tr>
+                <th class="px-4 py-3">Öğrenci</th>
+                <th class="px-4 py-3">Kullanıcı Adı</th>
+                <th class="px-4 py-3">Şifre</th>
+                <th class="px-4 py-3 text-right">İşlem</th>
+              </tr>
+            </thead>
+            <tbody id="adminStudentsList" class="divide-y divide-slate-100"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Aidat Sekmesi -->
+      <section id="tab-fees" class="admin-section hidden space-y-6">
+        <div class="bg-white p-6 rounded-2xl border border-slate-200">
+          <h2 class="text-lg font-bold mb-4">Aidat Kaydı Ekle</h2>
+          <form id="addFeeForm" class="grid grid-cols-1 md:grid-cols-4 gap-4 items-end">
+            <div>
+              <label class="block text-xs font-medium text-slate-600 mb-1">Öğrenci</label>
+              <select id="feeStudent" required class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm"></select>
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-slate-600 mb-1">Dönem / Ay</label>
+              <input id="feeMonth" type="text" required placeholder="Örn: Aralık 2026" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm" />
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-slate-600 mb-1">Tutar (TL)</label>
+              <input id="feeAmount" type="number" required placeholder="1000" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm" />
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-slate-600 mb-1">Durum</label>
+              <select id="feeStatus" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm">
+                <option value="Ödendi">Ödendi</option>
+                <option value="Bekliyor">Bekliyor</option>
+              </select>
+            </div>
+            <button type="submit" class="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium w-fit">Kaydet</button>
+          </form>
+        </div>
+        <div class="bg-white rounded-2xl border border-slate-200 overflow-x-auto">
+          <table class="w-full text-sm text-left">
+            <thead class="bg-slate-50 text-slate-500 border-b border-slate-200">
+              <tr>
+                <th class="px-4 py-3">Öğrenci</th>
+                <th class="px-4 py-3">Dönem</th>
+                <th class="px-4 py-3">Tutar</th>
+                <th class="px-4 py-3">Durum</th>
+                <th class="px-4 py-3 text-right">İşlem</th>
+              </tr>
+            </thead>
+            <tbody id="adminFeesList" class="divide-y divide-slate-100"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Yoklama & Dersler Sekmesi -->
+      <section id="tab-lessons" class="admin-section hidden space-y-6">
+        <div class="bg-white p-6 rounded-2xl border border-slate-200">
+          <h2 class="text-lg font-bold mb-4">Yoklama ve Ders Açıklaması Ekle</h2>
+          <form id="addLessonForm" class="grid grid-cols-1 md:grid-cols-3 gap-4 items-end">
+            <div>
+              <label class="block text-xs font-medium text-slate-600 mb-1">Öğrenci</label>
+              <select id="lessonStudent" required class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm"></select>
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-slate-600 mb-1">Tarih</label>
+              <input id="lessonDate" type="date" required class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm" />
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-slate-600 mb-1">Yoklama</label>
+              <select id="lessonStatus" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm">
+                <option value="Geldi">Geldi</option>
+                <option value="Gelmedi">Gelmedi</option>
+                <option value="İzinli">İzinli</option>
+              </select>
+            </div>
+            <div class="md:col-span-3">
+              <label class="block text-xs font-medium text-slate-600 mb-1">Ders Açıklaması</label>
+              <input id="lessonNote" type="text" required placeholder="İşlenen konu, ödev veya eğitmen notu" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm" />
+            </div>
+            <button type="submit" class="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium w-fit">Ekle</button>
+          </form>
+        </div>
+        <div id="adminLessonsList" class="space-y-3"></div>
+      </section>
+
+      <!-- Başarılar Sekmesi -->
+      <section id="tab-achievements" class="admin-section hidden space-y-6">
+        <div class="bg-white p-6 rounded-2xl border border-slate-200">
+          <h2 class="text-lg font-bold mb-4">Turnuva veya Başarı Ekle</h2>
+          <form id="addAchForm" class="grid grid-cols-1 md:grid-cols-4 gap-4 items-end">
+            <div>
+              <label class="block text-xs font-medium text-slate-600 mb-1">Tür</label>
+              <select id="achType" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm">
+                <option value="tournament">Turnuva</option>
+                <option value="achievement">Başarı / Derece</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-slate-600 mb-1">Öğrenci</label>
+              <select id="achStudent" required class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm"></select>
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-slate-600 mb-1">Başlık</label>
+              <input id="achTitle" type="text" required placeholder="Örn: Tekirdağ Satranç Turnuvası" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm" />
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-slate-600 mb-1">Tarih</label>
+              <input id="achDate" type="date" required class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm" />
+            </div>
+            <div class="md:col-span-4">
+              <label class="block text-xs font-medium text-slate-600 mb-1">Açıklama / Derece</label>
+              <input id="achDetail" type="text" placeholder="Örn: 1. Lik Kupası, 5/6 puan" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm" />
+            </div>
+            <button type="submit" class="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium w-fit">Kaydet</button>
+          </form>
+        </div>
+
+        <div class="flex gap-2">
+          <button data-sub="tournament" class="admin-ach-sub px-4 py-1.5 rounded-xl text-sm font-medium bg-indigo-600 text-white">Turnuvalar</button>
+          <button data-sub="achievement" class="admin-ach-sub px-4 py-1.5 rounded-xl text-sm font-medium bg-white border border-slate-200 text-slate-700">Başarılar / Dereceler</button>
+        </div>
+        <div id="adminAchList" class="space-y-3"></div>
+      </section>
+
+      <!-- Admin Satranç Sekmesi -->
+      <section id="tab-chess" class="admin-section hidden"></section>
+
+      <!-- Ayarlar Sekmesi -->
+      <section id="tab-settings" class="admin-section hidden space-y-6">
+        <div class="bg-white p-6 rounded-2xl border border-slate-200 space-y-4">
+          <h2 class="text-lg font-bold">Admin Giriş Bilgilerini Güncelle</h2>
+          <form id="adminCredForm" class="flex flex-wrap gap-3 items-end">
+            <div>
+              <label class="block text-xs font-medium text-slate-600 mb-1">Yeni Kullanıcı Adı</label>
+              <input id="newAdminUser" type="text" class="px-3 py-2 rounded-xl border border-slate-200 text-sm" />
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-slate-600 mb-1">Yeni Şifre</label>
+              <input id="newAdminPass" type="text" class="px-3 py-2 rounded-xl border border-slate-200 text-sm" />
+            </div>
+            <button type="submit" class="px-4 py-2 rounded-xl bg-indigo-600 text-white text-sm font-medium">Güncelle</button>
+          </form>
+        </div>
+        <div class="bg-white p-6 rounded-2xl border border-slate-200 space-y-3">
+          <h2 class="text-lg font-bold">Yedekleme ve Sıfırlama</h2>
+          <div class="flex flex-wrap gap-3">
+            <button id="exportJsonBtn" class="px-4 py-2 rounded-xl bg-slate-800 text-white text-sm font-medium">Yedek İndir (JSON)</button>
+            <label class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-sm font-medium cursor-pointer">
+              Yedek Yükle
+              <input id="importJsonInput" type="file" accept=".json" class="hidden" />
+            </label>
+            <button id="resetDataBtn" class="px-4 py-2 rounded-xl bg-red-50 hover:bg-red-100 text-red-700 text-sm font-medium">Verileri Sıfırla</button>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Öğrenci Paneli -->
+    <main id="studentPanel" class="hidden max-w-5xl w-full mx-auto px-4 py-6 flex-1 space-y-6">
+      <div class="bg-white rounded-2xl border border-slate-200 p-5 flex flex-wrap items-center justify-between gap-4">
+        <div class="flex items-center gap-4">
+          <div id="stuAvatarWrap" class="w-14 h-14 rounded-full overflow-hidden bg-indigo-100 flex items-center justify-center text-indigo-700 font-bold text-xl shrink-0"></div>
+          <div>
+            <h2 id="stuPanelName" class="text-xl font-bold text-slate-900">Öğrenci Adı</h2>
+            <p class="text-sm text-slate-500">Öğrenci Bilgi & Satranç Paneli</p>
+          </div>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <button data-stab="info" class="stu-main-tab px-4 py-2 rounded-xl text-sm font-medium bg-indigo-600 text-white">Bilgilerim</button>
+          <button data-stab="chess" class="stu-main-tab px-4 py-2 rounded-xl text-sm font-medium bg-white border border-slate-200 text-slate-700">♟ Satranç & Maçlarım</button>
+        </div>
+      </div>
+
+      <!-- Öğrenci Bilgilerim Bölümü -->
+      <div id="stuSectionInfo" class="space-y-6">
+        <div class="bg-white rounded-2xl border border-slate-200 p-5">
+          <h3 class="font-bold text-slate-900 mb-3">Aidat Bilgilerim</h3>
+          <div id="stuFeesList" class="space-y-2 text-sm"></div>
+        </div>
+
+        <div class="bg-white rounded-2xl border border-slate-200 p-5">
+          <h3 class="font-bold text-slate-900 mb-3">Yoklama ve Ders Açıklamalarım</h3>
+          <div id="stuLessonsList" class="space-y-2 text-sm"></div>
+        </div>
+
+        <div class="bg-white rounded-2xl border border-slate-200 p-5 space-y-3">
+          <h3 class="font-bold text-slate-900">Turnuvalar ve Başarılarım</h3>
+          <div class="flex gap-2">
+            <button data-sub="tournament" class="stu-ach-sub px-4 py-1.5 rounded-xl text-sm font-medium bg-indigo-600 text-white">Turnuvalar</button>
+            <button data-sub="achievement" class="stu-ach-sub px-4 py-1.5 rounded-xl text-sm font-medium bg-white border border-slate-200 text-slate-700">Başarılar / Dereceler</button>
+          </div>
+          <div id="stuAchList" class="space-y-2 text-sm"></div>
+        </div>
+      </div>
+
+      <!-- Öğrenci Satranç Bölümü -->
+      <div id="stuSectionChess" class="hidden"></div>
+    </main>
+
+    <!-- Ortak Satranç Modülü -->
+    <div id="chessModuleRoot" class="hidden space-y-5">
+      <div class="flex flex-wrap gap-2">
+        <button data-ctab="robot" class="chess-sub-tab px-4 py-2 rounded-xl text-sm font-medium bg-[#0f2342] text-white">🤖 Stockfish Robot</button>
+        <button data-ctab="online" class="chess-sub-tab px-4 py-2 rounded-xl text-sm font-medium bg-white border border-slate-200 text-slate-700">🌐 Online Oyna</button>
+        <button data-ctab="games" class="chess-sub-tab px-4 py-2 rounded-xl text-sm font-medium bg-white border border-slate-200 text-slate-700">📜 Oynadığım Maçlar</button>
+      </div>
+
+      <!-- 1. ROBOT + ONLINE OYUN ALANI -->
+      <div id="chessPanePlay" class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <div class="lg:col-span-7 bg-white p-4 sm:p-5 rounded-2xl border border-slate-200 flex flex-col items-center gap-3">
+          <div class="w-full max-w-[440px] flex items-center justify-between px-3.5 py-2 rounded-xl bg-[#0f2342] text-white">
+            <span id="topPlayerLabel" class="text-sm font-semibold">Rakip</span>
+            <span id="topClock" class="font-mono font-bold text-lg text-[#f0d9b5]">∞</span>
+          </div>
+
+          <div id="playBoard" class="chess-board"></div>
+
+          <div class="w-full max-w-[440px] flex items-center justify-between px-3.5 py-2 rounded-xl bg-[#f0d9b5]/60 border border-[#b58863]/50">
+            <span id="bottomPlayerLabel" class="text-sm font-semibold text-[#0f2342]">Siz</span>
+            <span id="bottomClock" class="font-mono font-bold text-lg text-[#0f2342]">∞</span>
+          </div>
+
+          <div id="gameStatusText" class="text-sm font-medium text-slate-600 text-center min-h-[20px]">
+            Yeni bir maç başlatın.
+          </div>
+
+          <div class="flex flex-wrap justify-center gap-2">
+            <button id="btnFlipBoard" class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-medium">⇅ Tahtayı Çevir</button>
+            <button id="btnResignGame" class="hidden px-3 py-1.5 rounded-xl bg-red-50 hover:bg-red-100 text-red-700 text-xs font-medium">Terk Et</button>
+          </div>
+        </div>
+
+        <div class="lg:col-span-5 space-y-4">
+          <div id="robotControls" class="bg-white p-5 rounded-2xl border border-slate-200 space-y-3">
+            <h3 class="font-bold text-slate-900">Stockfish Robot Ayarları</h3>
+            <div>
+              <label class="block text-xs font-medium text-slate-600 mb-1">Zorluk Seviyesi (Elo)</label>
+              <select id="robotLevel" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm">
+                <option value="800">Başlangıç (~800 Elo)</option>
+                <option value="1200" selected>Kolay (~1200 Elo)</option>
+                <option value="1800">Zor (~1800 Elo)</option>
+                <option value="2400">Çok Zor (~2400+ Elo)</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-slate-600 mb-1">Süre Ayarı</label>
+              <select id="robotTime" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm">
+                <option value="0|0">Süresiz</option>
+                <option value="60|0">1+0 (Kurşun)</option>
+                <option value="120|1">2+1 (Kurşun)</option>
+                <option value="180|0">3+0 (Yıldırım)</option>
+                <option value="180|2">3+2 (Yıldırım)</option>
+                <option value="300|0" selected>5+0 (Yıldırım)</option>
+                <option value="300|3">5+3 (Yıldırım)</option>
+                <option value="600|0">10+0 (Hızlı)</option>
+                <option value="600|5">10+5 (Hızlı)</option>
+                <option value="900|10">15+10 (Hızlı)</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-slate-600 mb-1">Taş Rengi</label>
+              <select id="robotColor" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm">
+                <option value="w">Beyaz</option>
+                <option value="b">Siyah</option>
+              </select>
+            </div>
+            <button id="btnStartRobot" class="w-full py-2.5 rounded-xl bg-[#0f2342] hover:bg-[#1e3a5f] text-white text-sm font-semibold transition">
+              Robotla Maç Başlat
+            </button>
+            <p id="engineStatus" class="text-[11px] text-slate-400 text-center">Motor hazır.</p>
+          </div>
+
+          <div id="onlineControls" class="hidden bg-white p-5 rounded-2xl border border-slate-200 space-y-3">
+            <h3 class="font-bold text-slate-900">Çevrimiçi Kullanıcılar</h3>
+            <div>
+              <label class="block text-xs font-medium text-slate-600 mb-1">Davet Süre Ayarı</label>
+              <select id="onlineTime" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm">
+                <option value="0|0">Süresiz</option>
+                <option value="60|0">1+0 (Kurşun)</option>
+                <option value="180|0">3+0 (Yıldırım)</option>
+                <option value="180|2">3+2 (Yıldırım)</option>
+                <option value="300|0" selected>5+0 (Yıldırım)</option>
+                <option value="300|3">5+3 (Yıldırım)</option>
+                <option value="600|0">10+0 (Hızlı)</option>
+                <option value="900|10">15+10 (Hızlı)</option>
+              </select>
+            </div>
+            <div id="onlineUsersList" class="space-y-2 text-sm max-h-48 overflow-y-auto">
+              <p class="text-xs text-slate-400">Çevrimiçi kullanıcı aranıyor...</p>
+            </div>
+          </div>
+
+          <div class="bg-white p-4 rounded-2xl border border-slate-200">
+            <h4 class="font-bold text-sm text-slate-900 mb-2">Hamleler</h4>
+            <div id="playMovesList" class="text-xs font-mono text-slate-700 bg-slate-50 rounded-xl p-3 max-h-44 overflow-y-auto leading-relaxed">
+              Henüz hamle yapılmadı.
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 2. OYNADIĞIM MAÇLAR (İleri/Geri İnceleme) -->
+      <div id="chessPaneGames" class="hidden grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <div class="lg:col-span-5 bg-white p-5 rounded-2xl border border-slate-200 space-y-3">
+          <div class="flex items-center justify-between gap-2">
+            <h3 class="font-bold text-slate-900">Maç Arşivi</h3>
+            <select id="adminGameFilter" class="hidden px-2.5 py-1 rounded-lg border border-slate-200 text-xs"></select>
+          </div>
+          <div id="savedGamesList" class="space-y-2 max-h-[460px] overflow-y-auto text-sm">
+            <p class="text-slate-400 text-xs">Henüz kaydedilmiş maç yok.</p>
+          </div>
+        </div>
+
+        <div class="lg:col-span-7 bg-white p-4 sm:p-5 rounded-2xl border border-slate-200 flex flex-col items-center gap-3">
+          <div id="replayTitle" class="text-sm font-bold text-slate-800 text-center">İncelemek için soldan bir maç seçin</div>
+          <div id="replayBoard" class="chess-board"></div>
+          <div class="flex items-center gap-2">
+            <button id="replayFirst" class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 font-bold text-sm">|&lt;</button>
+            <button id="replayPrev" class="px-4 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 font-bold text-sm">&lt;</button>
+            <span id="replayStepText" class="text-xs font-mono text-slate-600 min-w-[64px] text-center">0 / 0</span>
+            <button id="replayNext" class="px-4 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 font-bold text-sm">&gt;</button>
+            <button id="replayLast" class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 font-bold text-sm">&gt;|</button>
+          </div>
+          <div id="replayMovesList" class="w-full max-w-[440px] text-xs font-mono bg-slate-50 rounded-xl p-3 max-h-36 overflow-y-auto flex flex-wrap gap-1.5"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+    import { getFirestore, doc, setDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+    const firebaseConfig = {
+      apiKey: "AIzaSyDhoSO4ZTQVJBpvE6pGg0x64mixwv6EHek",
+      authDomain: "ogrenci-takip-portal.firebaseapp.com",
+      projectId: "ogrenci-takip-portal",
+      storageBucket: "ogrenci-takip-portal.firebasestorage.app",
+      messagingSenderId: "172902673527",
+      appId: "1:172902673527:web:e2a85ea0976dd324536a72",
+      measurementId: "G-QR9XLPGCTN"
+    };
+
+    const STORAGE_KEY = "ogrenci_portal_data_v2";
+    const SESSION_KEY = "ogrenci_portal_session_v1";
+
+    const defaultData = {
+      admin: { username: "admin", password: "admin123" },
+      students: [
+        { id: "s1", name: "Zeynep Yılmaz", username: "zeynep", password: "1234", photo: "" },
+        { id: "s2", name: "Emir Kaya", username: "emir", password: "1234", photo: "" }
+      ],
+      fees: [
+        { id: "f1", studentId: "s1", month: "Aralık 2026", amount: 1000, status: "Ödendi" }
+      ],
+      lessons: [
+        { id: "l1", studentId: "s1", date: "2026-12-20", status: "Geldi", note: "Açılış prensipleri ve taktik çalışma yapıldı." }
+      ],
+      achievements: [
+        { id: "a1", type: "tournament", studentId: "s1", title: "Çorlu Kış Turnuvası", date: "2026-12-10", detail: "5/6 Puan" },
+        { id: "a2", type: "achievement", studentId: "s1", title: "İlçe 2.si", date: "2026-12-10", detail: "Gümüş Madalya" }
+      ],
+      chessGames: []
+    };
+
+    let appData = loadLocal();
+    if (!appData.chessGames) appData.chessGames = [];
+    let currentUser = null;
+    let adminAchSub = "tournament";
+    let stuAchSub = "tournament";
+    let tempPhoto = "";
+    let db = null;
+    let cloudRef = null;
+    let onlineRef = null;
+    let cloudEnabled = false;
+
+    let onlineState = { users: {}, invites: [], rooms: {} };
+    let presenceTimer = null;
+    let activeOnlineRoomId = null;
+
+    const cloudBadge = document.getElementById("cloudBadge");
+
+    function loadLocal() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        return raw ? JSON.parse(raw) : structuredClone(defaultData);
+      } catch {
+        return structuredClone(defaultData);
+      }
+    }
+
+    function saveData() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(appData));
+      } catch (e) {
+        alert("Yerel hafıza dolu olabilir. Daha küçük fotoğraf kullanın.");
+      }
+      if (cloudEnabled && cloudRef) {
+        setDoc(cloudRef, appData).catch(err => console.error("Firebase kayıt hatası:", err));
+      }
+    }
+
+    function saveOnlineState() {
+      if (cloudEnabled && onlineRef) {
+        setDoc(onlineRef, onlineState).catch(err => console.error("Online sync hatası:", err));
+      }
+    }
+
+    function initCloud() {
+      try {
+        const app = initializeApp(firebaseConfig);
+        db = getFirestore(app);
+        cloudRef = doc(db, "portalData", "main");
+        onlineRef = doc(db, "portalData", "chessOnline");
+        cloudEnabled = true;
+        cloudBadge.textContent = "Bulut Bağlı";
+        cloudBadge.className = "text-xs font-medium px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-700";
+
+        onSnapshot(cloudRef, (snap) => {
+          if (snap.exists()) {
+            appData = snap.data();
+            if (!appData.chessGames) appData.chessGames = [];
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(appData));
+            if (currentUser) {
+              if (currentUser.role === "admin") renderAdmin();
+              else renderStudent();
+              renderSavedGames();
+            }
+          } else {
+            setDoc(cloudRef, appData).catch(() => {});
+          }
+        }, () => {
+          cloudBadge.textContent = "Bağlantı Hatası";
+          cloudBadge.className = "text-xs font-medium px-2.5 py-1 rounded-full bg-red-100 text-red-700";
+        });
+
+        onSnapshot(onlineRef, (snap) => {
+          if (snap.exists()) {
+            onlineState = snap.data();
+            if (!onlineState.users) onlineState.users = {};
+            if (!onlineState.invites) onlineState.invites = [];
+            if (!onlineState.rooms) onlineState.rooms = {};
+            if (currentUser) handleOnlineUpdate();
+          }
+        });
+      } catch (err) {
+        console.error("Firebase başlatma hatası:", err);
+      }
+    }
+
+    function askConfirm(message, onOk) {
+      const modal = document.getElementById("confirmModal");
+      document.getElementById("confirmMessage").textContent = message;
+      modal.classList.remove("hidden");
+      const okBtn = document.getElementById("confirmOk");
+      const cancelBtn = document.getElementById("confirmCancel");
+      const cleanup = () => modal.classList.add("hidden");
+      okBtn.onclick = () => { cleanup(); onOk(); };
+      cancelBtn.onclick = cleanup;
+    }
+
+    function getMyId() {
+      return currentUser?.role === "admin" ? "admin" : currentUser?.id;
+    }
+    function getMyName() {
+      if (currentUser?.role === "admin") return "Eğitmen (Admin)";
+      return appData.students.find(s => s.id === currentUser?.id)?.name || "Öğrenci";
+    }
+
+    function startPresence() {
+      stopPresence();
+      const beat = () => {
+        if (!currentUser || !cloudEnabled) return;
+        onlineState.users[getMyId()] = {
+          id: getMyId(),
+          name: getMyName(),
+          lastSeen: Date.now()
+        };
+        saveOnlineState();
+      };
+      beat();
+      presenceTimer = setInterval(beat, 20000);
+    }
+    function stopPresence() {
+      if (presenceTimer) { clearInterval(presenceTimer); presenceTimer = null; }
+      if (currentUser && cloudEnabled && onlineState.users[getMyId()]) {
+        delete onlineState.users[getMyId()];
+        saveOnlineState();
+      }
+    }
+
+    document.getElementById("loginForm").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const u = document.getElementById("loginUsername").value.trim();
+      const p = document.getElementById("loginPassword").value.trim();
+      const err = document.getElementById("loginError");
+      if (u === appData.admin.username && p === appData.admin.password) {
+        currentUser = { role: "admin" };
+        localStorage.setItem(SESSION_KEY, JSON.stringify(currentUser));
+        err.classList.add("hidden");
+        showApp();
+        return;
+      }
+      const stu = appData.students.find(s => s.username === u && s.password === p);
+      if (stu) {
+        currentUser = { role: "student", id: stu.id };
+        localStorage.setItem(SESSION_KEY, JSON.stringify(currentUser));
+        err.classList.add("hidden");
+        showApp();
+        return;
+      }
+      err.classList.remove("hidden");
+    });
+
+    document.getElementById("logoutBtn").addEventListener("click", () => {
+      stopPresence();
+      stopClock();
+      currentUser = null;
+      localStorage.removeItem(SESSION_KEY);
+      activeOnlineRoomId = null;
+      document.getElementById("appScreen").classList.add("hidden");
+      document.getElementById("loginScreen").classList.remove("hidden");
+      document.getElementById("loginForm").reset();
+    });
+
+    function mountChessModule(targetId) {
+      const root = document.getElementById("chessModuleRoot");
+      document.getElementById(targetId).appendChild(root);
+      root.classList.remove("hidden");
+      renderBoard(playBoardEl, game, flipped, selectedSq, legalTargets, lastMove, onSquareClick);
+      renderSavedGames();
+      renderOnlineUsers();
+    }
+
+    function showApp() {
+      document.getElementById("loginScreen").classList.add("hidden");
+      document.getElementById("appScreen").classList.remove("hidden");
+      if (currentUser.role === "admin") {
+        document.getElementById("roleSubtitle").textContent = "Eğitmen Paneli";
+        document.getElementById("adminPanel").classList.remove("hidden");
+        document.getElementById("studentPanel").classList.add("hidden");
+        document.getElementById("adminGameFilter").classList.remove("hidden");
+        renderAdmin();
+        mountChessModule("tab-chess");
+      } else {
+        document.getElementById("roleSubtitle").textContent = "Öğrenci Paneli";
+        document.getElementById("adminPanel").classList.add("hidden");
+        document.getElementById("studentPanel").classList.remove("hidden");
+        document.getElementById("adminGameFilter").classList.add("hidden");
+        renderStudent();
+        mountChessModule("stuSectionChess");
+      }
+      startPresence();
+    }
+
+    window.switchAdminTab = function(tabName) {
+      document.querySelectorAll(".admin-section").forEach(el => el.classList.add("hidden"));
+      document.getElementById("tab-" + tabName).classList.remove("hidden");
+      document.querySelectorAll(".admin-tab").forEach(btn => {
+        const active = btn.dataset.tab === tabName;
+        btn.className = active
+          ? "admin-tab px-4 py-2 rounded-xl text-sm font-medium bg-indigo-600 text-white"
+          : "admin-tab px-4 py-2 rounded-xl text-sm font-medium bg-white border border-slate-200 text-slate-700";
+      });
+      if (tabName === "chess") renderSavedGames();
+    };
+    document.querySelectorAll(".admin-tab").forEach(btn => {
+      btn.addEventListener("click", () => switchAdminTab(btn.dataset.tab));
+    });
+
+    document.querySelectorAll(".stu-main-tab").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const isChess = btn.dataset.stab === "chess";
+        document.getElementById("stuSectionInfo").classList.toggle("hidden", isChess);
+        document.getElementById("stuSectionChess").classList.toggle("hidden", !isChess);
+        document.querySelectorAll(".stu-main-tab").forEach(b => {
+          b.className = b === btn
+            ? "stu-main-tab px-4 py-2 rounded-xl text-sm font-medium bg-indigo-600 text-white"
+            : "stu-main-tab px-4 py-2 rounded-xl text-sm font-medium bg-white border border-slate-200 text-slate-700";
+        });
+        if (isChess) renderSavedGames();
+      });
+    });
+
+    document.querySelectorAll(".admin-ach-sub").forEach(btn => {
+      btn.addEventListener("click", () => {
+        adminAchSub = btn.dataset.sub;
+        document.querySelectorAll(".admin-ach-sub").forEach(b => {
+          b.className = b.dataset.sub === adminAchSub
+            ? "admin-ach-sub px-4 py-1.5 rounded-xl text-sm font-medium bg-indigo-600 text-white"
+            : "admin-ach-sub px-4 py-1.5 rounded-xl text-sm font-medium bg-white border border-slate-200 text-slate-700";
+        });
+        renderAdminAch();
+      });
+    });
+
+    document.querySelectorAll(".stu-ach-sub").forEach(btn => {
+      btn.addEventListener("click", () => {
+        stuAchSub = btn.dataset.sub;
+        document.querySelectorAll(".stu-ach-sub").forEach(b => {
+          b.className = b.dataset.sub === stuAchSub
+            ? "stu-ach-sub px-4 py-1.5 rounded-xl text-sm font-medium bg-indigo-600 text-white"
+            : "stu-ach-sub px-4 py-1.5 rounded-xl text-sm font-medium bg-white border border-slate-200 text-slate-700";
+        });
+        renderStudent();
+      });
+    });
+
+    document.getElementById("stuPhoto").addEventListener("change", (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        const img = new Image();
+        img.onload = () => {
+          const canvas = document.createElement("canvas");
+          const max = 200;
+          let w = img.width, h = img.height;
+          if (w > h && w > max) { h *= max / w; w = max; }
+          else if (h > max) { w *= max / h; h = max; }
+          canvas.width = w; canvas.height = h;
+          canvas.getContext("2d").drawImage(img, 0, 0, w, h);
+          tempPhoto = canvas.toDataURL("image/jpeg", 0.72);
+          const prev = document.getElementById("stuPhotoPreview");
+          prev.src = tempPhoto;
+          prev.classList.remove("hidden");
+        };
+        img.src = ev.target.result;
+      };
+      reader.readAsDataURL(file);
+    });
+
+    document.getElementById("addStudentForm").addEventListener("submit", (e) => {
+      e.preventDefault();
+      appData.students.push({
+        id: "s" + Date.now(),
+        name: document.getElementById("stuName").value.trim(),
+        username: document.getElementById("stuUsername").value.trim(),
+        password: document.getElementById("stuPassword").value.trim(),
+        photo: tempPhoto
+      });
+      tempPhoto = "";
+      document.getElementById("stuPhotoPreview").classList.add("hidden");
+      e.target.reset();
+      saveData();
+      renderAdmin();
+    });
+
+    document.getElementById("addFeeForm").addEventListener("submit", (e) => {
+      e.preventDefault();
+      appData.fees.push({
+        id: "f" + Date.now(),
+        studentId: document.getElementById("feeStudent").value,
+        month: document.getElementById("feeMonth").value.trim(),
+        amount: Number(document.getElementById("feeAmount").value),
+        status: document.getElementById("feeStatus").value
+      });
+      e.target.reset();
+      saveData();
+      renderAdmin();
+    });
+
+    document.getElementById("addLessonForm").addEventListener("submit", (e) => {
+      e.preventDefault();
+      appData.lessons.push({
+        id: "l" + Date.now(),
+        studentId: document.getElementById("lessonStudent").value,
+        date: document.getElementById("lessonDate").value,
+        status: document.getElementById("lessonStatus").value,
+        note: document.getElementById("lessonNote").value.trim()
+      });
+      e.target.reset();
+      saveData();
+      renderAdmin();
+    });
+
+    document.getElementById("addAchForm").addEventListener("submit", (e) => {
+      e.preventDefault();
+      appData.achievements.push({
+        id: "a" + Date.now(),
+        type: document.getElementById("achType").value,
+        studentId: document.getElementById("achStudent").value,
+        title: document.getElementById("achTitle").value.trim(),
+        date: document.getElementById("achDate").value,
+        detail: document.getElementById("achDetail").value.trim()
+      });
+      e.target.reset();
+      saveData();
+      renderAdmin();
+    });
+
+    document.getElementById("adminCredForm").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const nu = document.getElementById("newAdminUser").value.trim();
+      const np = document.getElementById("newAdminPass").value.trim();
+      if (nu) appData.admin.username = nu;
+      if (np) appData.admin.password = np;
+      saveData();
+      alert("Admin bilgileri güncellendi.");
+    });
+
+    document.getElementById("exportJsonBtn").addEventListener("click", () => {
+      const blob = new Blob([JSON.stringify(appData, null, 2)], { type: "application/json" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = "ogrenci-portal-yedek.json";
+      a.click();
+    });
+
+    document.getElementById("importJsonInput").addEventListener("change", (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        try {
+          appData = JSON.parse(ev.target.result);
+          if (!appData.chessGames) appData.chessGames = [];
+          saveData();
+          renderAdmin();
+          alert("Yedek yüklendi.");
+        } catch { alert("Geçersiz JSON dosyası."); }
+      };
+      reader.readAsText(file);
+    });
+
+    document.getElementById("resetDataBtn").addEventListener("click", () => {
+      askConfirm("Tüm veriler varsayılan örnek verilere sıfırlansın mı?", () => {
+        appData = structuredClone(defaultData);
+        saveData();
+        renderAdmin();
+      });
+    });
+
+    function stuNameById(id) {
+      if (id === "admin") return "Eğitmen";
+      return appData.students.find(s => s.id === id)?.name || "Bilinmiyor";
+    }
+
+    function renderAdmin() {
+      document.getElementById("statStudents").textContent = appData.students.length;
+      document.getElementById("statPaidFees").textContent = appData.fees.filter(f => f.status === "Ödendi").length;
+      document.getElementById("statPendingFees").textContent = appData.fees.filter(f => f.status !== "Ödendi").length;
+      document.getElementById("statAchievements").textContent = appData.achievements.length;
+
+      const opts = appData.students.map(s => `<option value="${s.id}">${s.name}</option>`).join("");
+      ["feeStudent", "lessonStudent", "achStudent"].forEach(id => {
+        document.getElementById(id).innerHTML = opts || `<option value="">Öğrenci yok</option>`;
+      });
+
+      const filterEl = document.getElementById("adminGameFilter");
+      const prevF = filterEl.value;
+      filterEl.innerHTML = `<option value="all">Tüm Öğrenciler</option><option value="admin">Eğitmen</option>` + opts;
+      filterEl.value = prevF || "all";
+
+      document.getElementById("adminStudentsList").innerHTML = appData.students.map(s => `
+        <tr>
+          <td class="px-4 py-3 flex items-center gap-2.5">
+            ${s.photo ? `<img src="${s.photo}" class="w-8 h-8 rounded-full object-cover"/>` : `<span class="w-8 h-8 rounded-full bg-indigo-100 text-indigo-700 font-bold flex items-center justify-center text-xs">${s.name[0]}</span>`}
+            <span class="font-medium">${s.name}</span>
+          </td>
+          <td class="px-4 py-3">${s.username}</td>
+          <td class="px-4 py-3 text-slate-500">${s.password}</td>
+          <td class="px-4 py-3 text-right">
+            <button onclick="deleteItem('students','${s.id}')" class="text-red-600 hover:underline text-xs font-medium">Sil</button>
+          </td>
+        </tr>
+      `).join("");
+
+      document.getElementById("adminFeesList").innerHTML = appData.fees.map(f => `
+        <tr>
+          <td class="px-4 py-3 font-medium">${stuNameById(f.studentId)}</td>
+          <td class="px-4 py-3">${f.month}</td>
+          <td class="px-4 py-3">${f.amount} TL</td>
+          <td class="px-4 py-3">
+            <span class="px-2 py-0.5 rounded-full text-xs font-medium ${f.status === 'Ödendi' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-800'}">${f.status}</span>
+          </td>
+          <td class="px-4 py-3 text-right space-x-2">
+            <button onclick="toggleFee('${f.id}')" class="text-indigo-600 hover:underline text-xs font-medium">Durum Değiştir</button>
+            <button onclick="deleteItem('fees','${f.id}')" class="text-red-600 hover:underline text-xs font-medium">Sil</button>
+          </td>
+        </tr>
+      `).join("");
+
+      document.getElementById("adminLessonsList").innerHTML = appData.lessons.map(l => `
+        <div class="bg-white p-4 rounded-2xl border border-slate-200 flex justify-between items-start gap-3">
+          <div>
+            <p class="font-semibold text-sm">${stuNameById(l.studentId)} <span class="text-slate-400 font-normal">• ${l.date}</span></p>
+            <p class="text-sm text-slate-600 mt-1">${l.note}</p>
+          </div>
+          <div class="flex items-center gap-2 shrink-0">
+            <span class="text-xs px-2 py-0.5 rounded-full bg-slate-100">${l.status}</span>
+            <button onclick="deleteItem('lessons','${l.id}')" class="text-red-600 text-xs hover:underline">Sil</button>
+          </div>
+        </div>
+      `).join("");
+
+      renderAdminAch();
+    }
+
+    function renderAdminAch() {
+      const list = appData.achievements.filter(a => a.type === adminAchSub);
+      document.getElementById("adminAchList").innerHTML = list.length ? list.map(a => `
+        <div class="bg-white p-4 rounded-2xl border border-slate-200 flex justify-between items-start gap-3">
+          <div>
+            <p class="font-semibold text-sm">${a.title} <span class="text-slate-400 font-normal">• ${stuNameById(a.studentId)} • ${a.date}</span></p>
+            <p class="text-sm text-slate-600 mt-1">${a.detail}</p>
+          </div>
+          <button onclick="deleteItem('achievements','${a.id}')" class="text-red-600 text-xs hover:underline">Sil</button>
+        </div>
+      `).join("") : `<p class="text-sm text-slate-400">Bu sekmede henüz kayıt yok.</p>`;
+    }
+
+    window.deleteItem = function(key, id) {
+      askConfirm("Bu kaydı silmek istediğinize emin misiniz?", () => {
+        appData[key] = appData[key].filter(x => x.id !== id);
+        saveData();
+        renderAdmin();
+      });
+    };
+
+    window.toggleFee = function(id) {
+      const f = appData.fees.find(x => x.id === id);
+      if (f) {
+        f.status = f.status === "Ödendi" ? "Bekliyor" : "Ödendi";
+        saveData();
+        renderAdmin();
+      }
+    };
+
+    function renderStudent() {
+      const stu = appData.students.find(s => s.id === currentUser.id);
+      if (!stu) return;
+      document.getElementById("stuPanelName").textContent = stu.name;
+      const av = document.getElementById("stuAvatarWrap");
+      av.innerHTML = stu.photo ? `<img src="${stu.photo}" class="w-full h-full object-cover" />` : stu.name[0];
+
+      const fees = appData.fees.filter(f => f.studentId === stu.id);
+      document.getElementById("stuFeesList").innerHTML = fees.length ? fees.map(f => `
+        <div class="flex justify-between items-center py-2 border-b border-slate-100 last:border-0">
+          <span>${f.month} — ${f.amount} TL</span>
+          <span class="px-2 py-0.5 rounded-full text-xs font-medium ${f.status === 'Ödendi' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-800'}">${f.status}</span>
+        </div>
+      `).join("") : `<p class="text-slate-400">Aidat kaydı bulunmuyor.</p>`;
+
+      const lessons = appData.lessons.filter(l => l.studentId === stu.id);
+      document.getElementById("stuLessonsList").innerHTML = lessons.length ? lessons.map(l => `
+        <div class="py-2 border-b border-slate-100 last:border-0">
+          <div class="flex justify-between text-xs text-slate-500"><span>${l.date}</span><span>${l.status}</span></div>
+          <p class="text-slate-700 mt-0.5">${l.note}</p>
+        </div>
+      `).join("") : `<p class="text-slate-400">Henüz yoklama/ders kaydı yok.</p>`;
+
+      const achs = appData.achievements.filter(a => a.studentId === stu.id && a.type === stuAchSub);
+      document.getElementById("stuAchList").innerHTML = achs.length ? achs.map(a => `
+        <div class="py-2 border-b border-slate-100 last:border-0">
+          <p class="font-medium">${a.title} <span class="text-xs text-slate-400">• ${a.date}</span></p>
+          <p class="text-slate-600">${a.detail}</p>
+        </div>
+      `).join("") : `<p class="text-slate-400">Bu kategoride henüz kayıt yok.</p>`;
+    }
+
+    // =========================================================
+    // SATRANÇ MODÜLÜ (KLASİK AHŞAP TAHTA + CİBURNİ SVG TAŞLAR)
+    // =========================================================
+    const PIECE_IMG_BASE = "https://lichess1.org/assets/piece/cburnett/";
+    const PIECE_MAP = {
+      wk: "wK", wq: "wQ", wr: "wR", wb: "wB", wn: "wN", wp: "wP",
+      bk: "bK", bq: "bQ", br: "bR", bb: "bB", bn: "bN", bp: "bP"
+    };
+    const FILES = ["a","b","c","d","e","f","g","h"];
+
+    const playBoardEl = document.getElementById("playBoard");
+    const replayBoardEl = document.getElementById("replayBoard");
+
+    let game = new Chess();
+    let gameMode = "robot";
+    let gameActive = false;
+    let playerColor = "w";
+    let flipped = false;
+    let selectedSq = null;
+    let legalTargets = [];
+    let lastMove = null;
+    let currentElo = 1200;
+    let baseTimeSec = 300;
+    let incSec = 0;
+    let whiteTime = 300;
+    let blackTime = 300;
+    let clockInterval = null;
+    let stockfishWorker = null;
+    let engineReady = false;
+    let gameSaved = false;
+
+    let replayChess = new Chess();
+    let replayMoves = [];
+    let replayIndex = 0;
+
+    function initStockfish() {
+      const statusEl = document.getElementById("engineStatus");
+      try {
+        const blob = new Blob([
+          `importScripts('https://cdnjs.cloudflare.com/ajax/libs/stockfish.js/10.0.2/stockfish.js');`
+        ], { type: "application/javascript" });
+        stockfishWorker = new Worker(URL.createObjectURL(blob));
+        stockfishWorker.onmessage = (e) => {
+          const line = String(e.data || "");
+          if (line === "uciok") {
+            engineReady = true;
+            statusEl.textContent = "Stockfish motoru aktif.";
+          }
+          if (line.startsWith("bestmove") && gameActive && gameMode === "robot" && game.turn() !== playerColor) {
+            const moveStr = line.split(" ")[1];
+            if (moveStr && moveStr.length >= 4) {
+              const from = moveStr.slice(0, 2);
+              const to = moveStr.slice(2, 4);
+              const promo = moveStr[4] || "q";
+              applyMove(from, to, promo);
+            }
+          }
+        };
+        stockfishWorker.postMessage("uci");
+      } catch {
+        engineReady = false;
+        statusEl.textContent = "Dahili satranç motoru aktif.";
+      }
+    }
+    initStockfish();
+
+    function askEngineMove() {
+      if (!gameActive || gameMode !== "robot" || game.turn() === playerColor || game.game_over()) return;
+      if (stockfishWorker && engineReady) {
+        stockfishWorker.postMessage("setoption name UCI_LimitStrength value true");
+        stockfishWorker.postMessage(`setoption name UCI_Elo value ${Math.max(1320, Math.min(2850, currentElo))}`);
+        const depth = currentElo <= 800 ? 1 : currentElo <= 1200 ? 3 : currentElo <= 1800 ? 8 : 13;
+        stockfishWorker.postMessage("position fen " + game.fen());
+        stockfishWorker.postMessage(`go depth ${depth}`);
+      } else {
+        setTimeout(() => {
+          if (!gameActive || game.turn() === playerColor) return;
+          const mv = pickFallbackMove(game, currentElo);
+          if (mv) applyMove(mv.from, mv.to, mv.promotion || "q");
+        }, 350);
+      }
+    }
+
+    function pickFallbackMove(chessObj, elo) {
+      const moves = chessObj.moves({ verbose: true });
+      if (!moves.length) return null;
+      if (elo <= 800) return moves[Math.floor(Math.random() * moves.length)];
+      const vals = { p:1, n:3, b:3, r:5, q:9, k:0 };
+      let best = moves[0], bestScore = -9999;
+      for (const m of moves) {
+        let s = (m.captured ? vals[m.captured] * 10 : 0) + (Math.random() * (elo >= 1800 ? 0.5 : 3));
+        chessObj.move(m);
+        if (chessObj.in_checkmate()) s += 1000;
+        else if (chessObj.in_check()) s += 2;
+        chessObj.undo();
+        if (s > bestScore) { bestScore = s; best = m; }
+      }
+      return best;
+    }
+
+    function formatClock(sec) {
+      if (baseTimeSec === 0) return "∞";
+      const s = Math.max(0, Math.floor(sec));
+      const m = Math.floor(s / 60);
+      const r = s % 60;
+      return `${m}:${r.toString().padStart(2, "0")}`;
+    }
+
+    function updateClockUI() {
+      const isWhiteBottom = !flipped;
+      document.getElementById("bottomClock").textContent = formatClock(isWhiteBottom ? whiteTime : blackTime);
+      document.getElementById("topClock").textContent = formatClock(isWhiteBottom ? blackTime : whiteTime);
+    }
+
+    function stopClock() {
+      if (clockInterval) { clearInterval(clockInterval); clockInterval = null; }
+    }
+
+    function startClock() {
+      stopClock();
+      updateClockUI();
+      if (baseTimeSec === 0) return;
+      clockInterval = setInterval(() => {
+        if (!gameActive) { stopClock(); return; }
+        if (game.turn() === "w") whiteTime -= 1;
+        else blackTime -= 1;
+        updateClockUI();
+        if (whiteTime <= 0 || blackTime <= 0) {
+          const winner = whiteTime <= 0 ? "Siyah" : "Beyaz";
+          finishGame(`Süre bitti! ${winner} kazandı.`);
+        }
+      }, 1000);
+    }
+
+    function renderBoard(container, chessObj, flip, selSq, hints, lastMv, clickHandler) {
+      container.innerHTML = "";
+      const rows = flip ? [0,1,2,3,4,5,6,7] : [7,6,5,4,3,2,1,0];
+      const cols = flip ? [7,6,5,4,3,2,1,0] : [0,1,2,3,4,5,6,7];
+      for (let ri = 0; ri < 8; ri++) {
+        for (let ci = 0; ci < 8; ci++) {
+          const r = rows[ri];
+          const c = cols[ci];
+          const sqName = FILES[c] + (r + 1);
+          const isLight = (r + c) % 2 === 1;
+          const div = document.createElement("div");
+          div.className = "chess-sq " + (isLight ? "sq-light" : "sq-dark");
+          if (selSq === sqName) div.classList.add("sq-selected");
+          if (lastMv && (lastMv.from === sqName || lastMv.to === sqName)) div.classList.add("sq-last");
+          if (hints && hints.includes(sqName)) div.classList.add("sq-hint");
+
+          // Sol kenar rakamlar (1-8)
+          if (ci === 0) {
+            const rankEl = document.createElement("span");
+            rankEl.className = "coord-rank";
+            rankEl.textContent = (r + 1);
+            div.appendChild(rankEl);
+          }
+          // Alt kenar harfler (a-h)
+          if (ri === 7) {
+            const fileEl = document.createElement("span");
+            fileEl.className = "coord-file";
+            fileEl.textContent = FILES[c];
+            div.appendChild(fileEl);
+          }
+
+          const piece = chessObj.get(sqName);
+          if (piece) {
+            const code = PIECE_MAP[piece.color + piece.type];
+            const img = document.createElement("img");
+            img.src = PIECE_IMG_BASE + code + ".svg";
+            img.alt = code;
+            img.className = "piece-img";
+            img.draggable = false;
+            div.appendChild(img);
+          }
+          if (clickHandler) div.addEventListener("click", () => clickHandler(sqName));
+          container.appendChild(div);
+        }
+      }
+    }
+
+    function renderMovesList(el, historyArr) {
+      if (!historyArr.length) { el.textContent = "Henüz hamle yapılmadı."; return; }
+      let html = "";
+      for (let i = 0; i < historyArr.length; i += 2) {
+        const num = i / 2 + 1;
+        html += `<span class="mr-2 inline-block"><b>${num}.</b> ${historyArr[i]} ${historyArr[i+1] || ""}</span>`;
+      }
+      el.innerHTML = html;
+      el.scrollTop = el.scrollHeight;
+    }
+
+    function onSquareClick(sq) {
+      if (!gameActive) return;
+      if (game.turn() !== playerColor) return;
+      if (selectedSq && legalTargets.includes(sq)) {
+        applyMove(selectedSq, sq, "q");
+        selectedSq = null;
+        legalTargets = [];
+        return;
+      }
+      const p = game.get(sq);
+      if (p && p.color === playerColor) {
+        selectedSq = sq;
+        legalTargets = game.moves({ square: sq, verbose: true }).map(m => m.to);
+      } else {
+        selectedSq = null;
+        legalTargets = [];
+      }
+      renderBoard(playBoardEl, game, flipped, selectedSq, legalTargets, lastMove, onSquareClick);
+    }
+
+    function applyMove(from, to, promo = "q", skipSync = false) {
+      const mover = game.turn();
+      const mv = game.move({ from, to, promotion: promo });
+      if (!mv) return;
+      if (baseTimeSec > 0 && !skipSync) {
+        if (mover === "w") whiteTime += incSec;
+        else blackTime += incSec;
+      }
+      lastMove = { from: mv.from, to: mv.to };
+      renderBoard(playBoardEl, game, flipped, null, [], lastMove, onSquareClick);
+      renderMovesList(document.getElementById("playMovesList"), game.history());
+      updateClockUI();
+
+      if (gameMode === "online" && activeOnlineRoomId && !skipSync) {
+        const room = onlineState.rooms[activeOnlineRoomId];
+        if (room) {
+          room.pgn = game.pgn();
+          room.whiteTime = whiteTime;
+          room.blackTime = blackTime;
+          room.lastMove = lastMove;
+          saveOnlineState();
+        }
+      }
+
+      if (game.game_over()) {
+        let msg = "Oyun bitti!";
+        if (game.in_checkmate()) msg = `Şah Mat! ${mover === "w" ? "Beyaz" : "Siyah"} kazandı.`;
+        else if (game.in_draw()) msg = "Oyun berabere bitti.";
+        finishGame(msg);
+        return;
+      }
+
+      document.getElementById("gameStatusText").textContent =
+        game.turn() === playerColor ? "Hamle sırası sizde." : "Rakip düşünüyor...";
+
+      if (gameMode === "robot" && game.turn() !== playerColor) {
+        askEngineMove();
+      }
+    }
+
+    function finishGame(resultText) {
+      gameActive = false;
+      stopClock();
+      document.getElementById("gameStatusText").textContent = resultText;
+      document.getElementById("btnResignGame").classList.add("hidden");
+
+      if (!gameSaved && game.history().length > 0) {
+        gameSaved = true;
+        const eloText = gameMode === "robot" ? `Stockfish (~${currentElo} Elo)` : "Online Maç";
+        const timeText = baseTimeSec === 0 ? "Süresiz" : `${baseTimeSec/60}+${incSec}`;
+        appData.chessGames.unshift({
+          id: "g" + Date.now(),
+          playerId: getMyId(),
+          playerName: getMyName(),
+          opponent: gameMode === "robot" ? eloText : document.getElementById("topPlayerLabel").textContent,
+          timeControl: timeText,
+          result: resultText,
+          date: new Date().toLocaleDateString("tr-TR"),
+          pgn: game.pgn()
+        });
+        saveData();
+        renderSavedGames();
+      }
+    }
+
+    document.getElementById("btnStartRobot").addEventListener("click", () => {
+      gameMode = "robot";
+      activeOnlineRoomId = null;
+      gameSaved = false;
+      game = new Chess();
+      currentElo = Number(document.getElementById("robotLevel").value);
+      const [t, inc] = document.getElementById("robotTime").value.split("|").map(Number);
+      baseTimeSec = t; incSec = inc;
+      whiteTime = t; blackTime = t;
+      playerColor = document.getElementById("robotColor").value;
+      flipped = playerColor === "b";
+      selectedSq = null; legalTargets = []; lastMove = null;
+      gameActive = true;
+
+      document.getElementById("topPlayerLabel").textContent = `Stockfish (${currentElo} Elo)`;
+      document.getElementById("bottomPlayerLabel").textContent = getMyName();
+      document.getElementById("btnResignGame").classList.remove("hidden");
+      document.getElementById("gameStatusText").textContent =
+        playerColor === "w" ? "Oyun başladı! Hamle sırası sizde." : "Oyun başladı! Robot düşünüyor...";
+
+      renderBoard(playBoardEl, game, flipped, null, [], null, onSquareClick);
+      renderMovesList(document.getElementById("playMovesList"), []);
+      startClock();
+      if (playerColor === "b") askEngineMove();
+    });
+
+    document.getElementById("btnFlipBoard").addEventListener("click", () => {
+      flipped = !flipped;
+      renderBoard(playBoardEl, game, flipped, selectedSq, legalTargets, lastMove, onSquareClick);
+      updateClockUI();
+    });
+
+    document.getElementById("btnResignGame").addEventListener("click", () => {
+      if (!gameActive) return;
+      askConfirm("Maçı terk etmek istediğinize emin misiniz?", () => {
+        finishGame(`${getMyName()} maçı terk etti.`);
+      });
+    });
+
+    document.querySelectorAll(".chess-sub-tab").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const t = btn.dataset.ctab;
+        document.querySelectorAll(".chess-sub-tab").forEach(b => {
+          b.className = b === btn
+            ? "chess-sub-tab px-4 py-2 rounded-xl text-sm font-medium bg-[#0f2342] text-white"
+            : "chess-sub-tab px-4 py-2 rounded-xl text-sm font-medium bg-white border border-slate-200 text-slate-700";
+        });
+        document.getElementById("chessPanePlay").classList.toggle("hidden", t === "games");
+        document.getElementById("chessPaneGames").classList.toggle("hidden", t !== "games");
+        document.getElementById("robotControls").classList.toggle("hidden", t !== "robot");
+        document.getElementById("onlineControls").classList.toggle("hidden", t !== "online");
+        if (t === "games") renderSavedGames();
+        if (t === "online") renderOnlineUsers();
+      });
+    });
+
+    function renderOnlineUsers() {
+      const box = document.getElementById("onlineUsersList");
+      const now = Date.now();
+      const active = Object.values(onlineState.users || {}).filter(u => u.id !== getMyId() && (now - u.lastSeen) < 60000);
+      if (!active.length) {
+        box.innerHTML = `<p class="text-xs text-slate-400">Şu an başka çevrimiçi kullanıcı yok.</p>`;
+        return;
+      }
+      box.innerHTML = active.map(u => `
+        <div class="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-slate-50 border border-slate-100">
+          <div class="flex items-center gap-2">
+            <span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
+            <span class="font-medium text-sm">${u.name}</span>
+          </div>
+          <button onclick="sendOnlineInvite('${u.id}','${u.name.replace(/'/g,"")}')" class="px-3 py-1 rounded-lg bg-[#0f2342] hover:bg-[#1e3a5f] text-white text-xs font-medium">Davet Et</button>
+        </div>
+      `).join("");
+    }
+
+    window.sendOnlineInvite = function(toId, toName) {
+      const [t, inc] = document.getElementById("onlineTime").value.split("|").map(Number);
+      const roomId = "r" + Date.now();
+      onlineState.invites.push({
+        id: "inv" + Date.now(),
+        roomId,
+        fromId: getMyId(),
+        fromName: getMyName(),
+        toId,
+        baseTime: t,
+        inc,
+        status: "pending"
+      });
+      saveOnlineState();
+      alert(`${toName} adlı kullanıcıya maç daveti gönderildi.`);
+    };
+
+    function handleOnlineUpdate() {
+      renderOnlineUsers();
+      const inc = (onlineState.invites || []).find(i => i.toId === getMyId() && i.status === "pending");
+      if (inc) {
+        const modal = document.getElementById("inviteModal");
+        const tLabel = inc.baseTime === 0 ? "Süresiz" : `${inc.baseTime/60}+${inc.inc}`;
+        document.getElementById("inviteText").textContent = `${inc.fromName} sizi ${tLabel} süreli satranç maçına davet ediyor.`;
+        modal.classList.remove("hidden");
+        document.getElementById("inviteDecline").onclick = () => {
+          inc.status = "declined";
+          modal.classList.add("hidden");
+          saveOnlineState();
+        };
+        document.getElementById("inviteAccept").onclick = () => {
+          inc.status = "accepted";
+          onlineState.rooms[inc.roomId] = {
+            id: inc.roomId,
+            whiteId: inc.fromId,
+            whiteName: inc.fromName,
+            blackId: getMyId(),
+            blackName: getMyName(),
+            baseTime: inc.baseTime,
+            inc: inc.inc,
+            whiteTime: inc.baseTime,
+            blackTime: inc.baseTime,
+            pgn: "",
+            lastMove: null
+          };
+          modal.classList.add("hidden");
+          saveOnlineState();
+          joinOnlineRoom(onlineState.rooms[inc.roomId]);
+        };
+      }
+
+      if (!activeOnlineRoomId) {
+        const myRoom = Object.values(onlineState.rooms || {}).find(r => r.whiteId === getMyId() || r.blackId === getMyId());
+        if (myRoom && myRoom.pgn === "" && gameMode === "online") {
+          joinOnlineRoom(myRoom);
+        }
+      }
+
+      if (activeOnlineRoomId && onlineState.rooms[activeOnlineRoomId]) {
+        const room = onlineState.rooms[activeOnlineRoomId];
+        if (room.pgn && room.pgn !== game.pgn()) {
+          game.load_pgn(room.pgn);
+          whiteTime = room.whiteTime;
+          blackTime = room.blackTime;
+          lastMove = room.lastMove;
+          renderBoard(playBoardEl, game, flipped, null, [], lastMove, onSquareClick);
+          renderMovesList(document.getElementById("playMovesList"), game.history());
+          updateClockUI();
+          if (game.game_over()) finishGame("Oyun sona erdi.");
+          else document.getElementById("gameStatusText").textContent = game.turn() === playerColor ? "Hamle sırası sizde." : "Rakip düşünüyor...";
+        }
+      }
+    }
+
+    function joinOnlineRoom(room) {
+      gameMode = "online";
+      activeOnlineRoomId = room.id;
+      gameSaved = false;
+      game = new Chess();
+      if (room.pgn) game.load_pgn(room.pgn);
+      baseTimeSec = room.baseTime; incSec = room.inc;
+      whiteTime = room.whiteTime; blackTime = room.blackTime;
+      playerColor = room.whiteId === getMyId() ? "w" : "b";
+      flipped = playerColor === "b";
+      gameActive = true;
+      document.getElementById("topPlayerLabel").textContent = playerColor === "w" ? room.blackName : room.whiteName;
+      document.getElementById("bottomPlayerLabel").textContent = getMyName();
+      document.getElementById("btnResignGame").classList.remove("hidden");
+      document.getElementById("gameStatusText").textContent = game.turn() === playerColor ? "Hamle sırası sizde." : "Rakip bekleniyor...";
+      renderBoard(playBoardEl, game, flipped, null, [], room.lastMove, onSquareClick);
+      renderMovesList(document.getElementById("playMovesList"), game.history());
+      startClock();
+    }
+
+    document.getElementById("adminGameFilter").addEventListener("change", renderSavedGames);
+
+    function renderSavedGames() {
+      const box = document.getElementById("savedGamesList");
+      let list = appData.chessGames || [];
+      if (currentUser?.role === "admin") {
+        const f = document.getElementById("adminGameFilter").value;
+        if (f && f !== "all") list = list.filter(g => g.playerId === f);
+      } else {
+        list = list.filter(g => g.playerId === getMyId());
+      }
+      if (!list.length) {
+        box.innerHTML = `<p class="text-slate-400 text-xs">Henüz kaydedilmiş maç yok.</p>`;
+        return;
+      }
+      box.innerHTML = list.map(g => `
+        <button onclick="openReplay('${g.id}')" class="w-full text-left p-3 rounded-xl border border-slate-200 hover:border-[#b58863] hover:bg-[#f0d9b5]/30 transition">
+          <p class="font-semibold text-slate-800 text-xs">${g.playerName} vs ${g.opponent}</p>
+          <p class="text-[11px] text-slate-500 mt-0.5">${g.date} • ${g.timeControl} • ${g.result}</p>
+        </button>
+      `).join("");
+    }
+
+    window.openReplay = function(gameId) {
+      const g = (appData.chessGames || []).find(x => x.id === gameId);
+      if (!g) return;
+      document.getElementById("replayTitle").textContent = `${g.playerName} vs ${g.opponent} (${g.timeControl})`;
+      const temp = new Chess();
+      temp.load_pgn(g.pgn || "");
+      replayMoves = temp.history();
+      replayIndex = 0;
+      updateReplayBoard();
+    };
+
+    function updateReplayBoard() {
+      replayChess = new Chess();
+      let last = null;
+      for (let i = 0; i < replayIndex; i++) {
+        const m = replayChess.move(replayMoves[i]);
+        if (m) last = { from: m.from, to: m.to };
+      }
+      renderBoard(replayBoardEl, replayChess, false, null, [], last, null);
+      document.getElementById("replayStepText").textContent = `${replayIndex} / ${replayMoves.length}`;
+      const listEl = document.getElementById("replayMovesList");
+      listEl.innerHTML = replayMoves.map((mv, idx) => `
+        <button onclick="jumpReplay(${idx + 1})" class="px-1.5 py-0.5 rounded ${idx + 1 === replayIndex ? 'bg-[#0f2342] text-white' : 'bg-white border border-slate-200'}">
+          ${idx % 2 === 0 ? (idx/2+1) + "." : ""}${mv}
+        </button>
+      `).join("");
+    }
+
+    window.jumpReplay = function(idx) {
+      replayIndex = Math.max(0, Math.min(replayMoves.length, idx));
+      updateReplayBoard();
+    };
+    document.getElementById("replayFirst").onclick = () => jumpReplay(0);
+    document.getElementById("replayPrev").onclick = () => jumpReplay(replayIndex - 1);
+    document.getElementById("replayNext").onclick = () => jumpReplay(replayIndex + 1);
+    document.getElementById("replayLast").onclick = () => jumpReplay(replayMoves.length);
+
+    initCloud();
+    renderBoard(playBoardEl, game, false, null, [], null, onSquareClick);
+    renderBoard(replayBoardEl, replayChess, false, null, [], null, null);
+
+    // Kayıtlı oturumu geri yükle (sayfa yenilendiğinde çıkış yapmaz)
+    try {
+      const savedSession = localStorage.getItem(SESSION_KEY);
+      if (savedSession) {
+        currentUser = JSON.parse(savedSession);
+        if (currentUser.role === "admin" || appData.students.some(s => s.id === currentUser.id)) {
+          showApp();
+        } else {
+          currentUser = null;
+          localStorage.removeItem(SESSION_KEY);
+        }
+      }
+    } catch {}
+  </script>
+</body>
+</html>
